@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Match room · Dual replay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1019;color:#eff4fc;font:15px system-ui;height:100dvh;display:grid;grid-template-rows:auto 1fr auto;gap:14px;padding:16px 3vw}header,footer,section,nav{display:flex;align-items:center;gap:12px}header{justify-content:space-between}strong{font-size:21px}main{display:grid;grid-template-columns:1fr 1fr;gap:16px;min-height:0}article{--c:#70dacf;background:#151e2b;border-radius:14px;padding:14px;display:grid;grid-template-rows:auto 1fr auto;gap:10px;min-height:0;min-width:0}article+article{--c:#ffb27d}section{color:var(--c);font-size:18px;font-weight:700}button,label{border:0;border-radius:8px;padding:9px 14px;font:600 14px system-ui;color:white;background:#2b394f;cursor:pointer}button:disabled{opacity:.48;cursor:default}label{margin-left:auto}button:hover:enabled,label:hover{background:#405577}div{position:relative;background:#080d14;border-radius:8px;display:grid;place-items:center;color:#9daec7;overflow:hidden}video{position:absolute;width:100%;height:100%;object-fit:contain}video:not([src]){display:none}span{color:#aabbd3;font-size:14px}nav input,footer input{flex:1;min-width:0;accent-color:var(--c,#89aaff)}output{font-variant-numeric:tabular-nums}#play{background:#9ac1ff;color:#09121e;min-width:100px}b{color:var(--c)}footer{justify-content:center}
+@media (max-width:720px){body{height:auto;min-height:100dvh}header,footer{flex-wrap:wrap}main{grid-template-columns:1fr}article div{min-height:180px}footer input{flex-basis:100%;order:1}}
+</style>
+<header><strong>Match room</strong><span id="status">Choose two recordings, then line up the starting frames.</span></header>
+<main></main>
+<footer><button id="reset" disabled>Restart</button><button id="play" disabled>Play both</button><input id="track" type="range" min="0" max="1" step=".01" value="0" disabled aria-label="Shared timeline"><output id="clock">0:00</output><button id="full">Full screen</button></footer>
+<script>
+const $=id=>document.getElementById(id), clips=[], start=[0,0]
+let duration=0, running=false, serial=0
+const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
+function pause(){serial++;running=false;clips.forEach(v=>v.pause());$('play').textContent='Play both'}
+function seek(t){clips.forEach((v,i)=>v.currentTime=start[i]+t);display(t)}
+function display(t){$('track').value=t;$('clock').textContent=stamp(t)+' / '+stamp(duration)}
+function align(){
+ pause()
+ const ready=clips.every((v,i)=>!v.error&&Number.isFinite(v.duration)&&v.duration>start[i])
+ for(const id of ['track','play','reset'])$(id).disabled=!ready
+ if(!ready){$('status').textContent='Choose two playable recordings to begin.';return}
+ duration=Math.min(...clips.map((v,i)=>v.duration-start[i]))
+ $('track').max=duration;seek(0);$('status').textContent='Adjust each start time below its video. Space plays or pauses both.'
+}
+for(const [i,name] of ['Rush','Counter'].entries()){
+ const a=document.createElement('article')
+ a.innerHTML='<section>'+name+'<label>Open video<input hidden type="file" accept="video/*"></label></section><div><span>Drop a recording here</span><video playsinline></video></div><nav><span>Start</span><input disabled type="range" aria-label="'+name+' start" min="0" step=".05" value="0"><output>0.00 s</output></nav>'
+ document.querySelector('main').append(a)
+ const v=a.querySelector('video'),[file,trim]=a.querySelectorAll('input'),out=a.querySelector('output')
+ clips.push(v);v.muted=i===1
+ function load(f){if(!f)return;pause();if(v.src)URL.revokeObjectURL(v.src);trim.disabled=true;start[i]=0;trim.value=0;out.textContent='0.00 s';v.src=URL.createObjectURL(f);v.load();align()}
+ file.onchange=()=>load(file.files[0]);a.ondragover=e=>e.preventDefault();a.ondrop=e=>{e.preventDefault();load(e.dataTransfer.files[0])}
+ v.onloadedmetadata=()=>{trim.max=Math.max(0,v.duration-.05);trim.disabled=false;align()}
+ v.onerror=()=>{align();$('status').textContent=name+' video could not be opened. Try MP4 or WebM.'}
+ trim.oninput=()=>{start[i]=+trim.value;out.textContent=start[i].toFixed(2)+' s';v.currentTime=start[i];align()}
+}
+$('play').onclick=async()=>{
+ if(running)return pause()
+ if(+$('track').value>=duration-.02)seek(0)
+ const id=++serial;running=true;$('play').textContent='Pause'
+ try{await Promise.all(clips.map(v=>v.play()))}catch{if(id===serial)pause();return}
+ function tick(){
+ if(id!==serial)return
+ const t=clips[0].currentTime-start[0]
+ if(t>=duration||clips.some(v=>v.ended)){pause();seek(duration);return}
+ if(!clips[1].seeking&&Math.abs(clips[1].currentTime-start[1]-t)>.14)clips[1].currentTime=start[1]+t
+ display(t);requestAnimationFrame(tick)
+ }tick()
+}
+$('reset').onclick=()=>{pause();seek(0)}
+$('track').oninput=()=>{pause();seek(+$('track').value)}
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+document.onkeydown=e=>{if(e.code==='Space'&&!e.repeat&&e.target.tagName!=='BUTTON'){e.preventDefault();$('play').click()}}
+</script></html>
